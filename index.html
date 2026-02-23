@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Universal AI Chat</title>
+
+<!-- Tailwind CDN -->
+<script>
+  tailwind.config = {
+    darkMode: 'class'
+  }
+</script>
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- Marked.js -->
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+<style>
+html, body { height:100%; }
+pre {
+  background:#111827;
+  color:#f3f4f6;
+  padding:1rem;
+  border-radius:0.5rem;
+  overflow-x:auto;
+}
+</style>
+</head>
+
+<body class="min-h-screen bg-gray-50 dark:bg-gray-900 transition-colors duration-200">
+
+<!-- Loader -->
+<div id="loading" class="flex items-center justify-center min-h-screen text-gray-500 text-lg">
+Loading App...
+</div>
+
+<div id="app" class="hidden min-h-screen flex">
+
+<!-- Sidebar -->
+<aside id="sidebar"
+class="fixed md:relative z-40 inset-y-0 left-0 w-64 bg-white dark:bg-gray-800 border-r dark:border-gray-700 transform -translate-x-full md:translate-x-0 transition-transform duration-300 flex flex-col">
+
+<div class="p-4 flex justify-between items-center border-b dark:border-gray-700">
+<span class="font-semibold">Chats</span>
+<button id="newChatBtn" class="text-blue-500">＋</button>
+</div>
+
+<div id="chatList" class="flex-1 overflow-y-auto"></div>
+
+<div class="p-3 border-t dark:border-gray-700 text-sm space-y-2">
+<button id="settingsBtn" class="block w-full text-left">⚙ Settings</button>
+<button id="darkToggle" class="block w-full text-left">🌙 Toggle Dark</button>
+</div>
+</aside>
+
+<!-- Overlay -->
+<div id="overlay" class="fixed inset-0 bg-black bg-opacity-40 hidden md:hidden z-30"></div>
+
+<!-- Main -->
+<div class="flex-1 flex flex-col min-h-screen">
+
+<!-- Mobile Header -->
+<div class="md:hidden p-3 border-b dark:border-gray-700 flex items-center bg-white dark:bg-gray-900">
+<button id="menuBtn" class="mr-3">☰</button>
+<span id="chatTitle" class="font-medium">Universal AI</span>
+</div>
+
+<!-- Messages -->
+<div id="messages" class="flex-1 overflow-y-auto p-4 pb-40 relative">
+
+<!-- Home Screen -->
+<div id="homeScreen" class="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
+<h1 class="text-3xl md:text-4xl font-semibold mb-3 text-gray-800 dark:text-gray-100">
+Universal AI
+</h1>
+<p id="greeting" class="text-gray-500 dark:text-gray-400 mb-8"></p>
+
+<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl w-full">
+<button class="suggestion p-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:scale-105 transition"
+data-text="Explain quantum computing in simple terms">
+Explain quantum computing
+</button>
+
+<button class="suggestion p-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:scale-105 transition"
+data-text="Build a startup idea using AI">
+AI startup idea
+</button>
+
+<button class="suggestion p-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:scale-105 transition"
+data-text="Write modern landing page copy">
+Landing page copy
+</button>
+
+<button class="suggestion p-4 rounded-xl bg-gray-100 dark:bg-gray-700 hover:scale-105 transition"
+data-text="What are the top tech trends in 2026?">
+Tech trends 2026
+</button>
+</div>
+</div>
+</div>
+
+<!-- Input -->
+<div class="fixed bottom-0 left-0 md:left-64 right-0 bg-white dark:bg-gray-800 border-t dark:border-gray-700 p-3">
+<div class="flex gap-2">
+<textarea id="userInput"
+rows="1"
+class="flex-1 resize-none border rounded-lg p-2 dark:bg-gray-700 dark:border-gray-600"
+placeholder="Send a message..."></textarea>
+<button id="sendBtn"
+class="bg-blue-500 text-white px-4 rounded-lg">
+Send
+</button>
+</div>
+</div>
+
+</div>
+</div>
+
+<script>
+(function(){
+
+const $ = id => document.getElementById(id);
+
+const state = {
+chats: [],
+currentChatId: null,
+apiKey: "",
+model: "deepseek/deepseek-r1:free",
+dark: false
+};
+
+function init(){
+loadState();
+applyTheme();
+if(!state.chats.length) createChat();
+renderChats();
+renderMessages();
+attachEvents();
+setGreeting();
+$("loading").style.display="none";
+$("app").classList.remove("hidden");
+}
+
+function loadState(){
+try{
+state.chats=JSON.parse(localStorage.getItem("chats")||"[]");
+state.apiKey=localStorage.getItem("apiKey")||"";
+state.model=localStorage.getItem("model")||state.model;
+state.dark=localStorage.getItem("dark")==="true";
+state.currentChatId=state.chats[0]?.id||null;
+}catch{}
+}
+
+function saveState(){
+localStorage.setItem("chats",JSON.stringify(state.chats));
+}
+
+function applyTheme(){
+document.documentElement.classList.toggle("dark",state.dark);
+}
+
+function createChat(){
+const chat={id:Date.now(),title:"New Chat",messages:[],systemPrompt:""};
+state.chats.unshift(chat);
+state.currentChatId=chat.id;
+saveState();
+}
+
+function getCurrentChat(){
+return state.chats.find(c=>c.id===state.currentChatId);
+}
+
+function renderChats(){
+$("chatList").innerHTML="";
+state.chats.forEach(chat=>{
+const div=document.createElement("div");
+div.className="p-3 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 flex justify-between";
+div.innerHTML=`<span>${chat.title}</span>
+<button class="delete text-red-500">✕</button>`;
+div.onclick=()=>{
+state.currentChatId=chat.id;
+renderMessages();
+if(window.innerWidth<768) closeSidebar();
+};
+div.querySelector(".delete").onclick=(e)=>{
+e.stopPropagation();
+state.chats=state.chats.filter(c=>c.id!==chat.id);
+state.currentChatId=state.chats[0]?.id||null;
+saveState();
+renderChats();
+renderMessages();
+};
+$("chatList").appendChild(div);
+});
+}
+
+function renderMessages(){
+const chat=getCurrentChat();
+if(!chat) return;
+$("messages").querySelectorAll(".msg").forEach(e=>e.remove());
+$("homeScreen").classList.toggle("hidden",chat.messages.length>0);
+chat.messages.forEach(msg=>addMessageToUI(msg));
+scrollBottom();
+}
+
+function addMessageToUI(msg){
+const wrap=document.createElement("div");
+wrap.className="msg "+(msg.role==="user"?"text-right":"text-left");
+
+const bubble=document.createElement("div");
+bubble.className=msg.role==="user"
+?"inline-block bg-blue-500 text-white p-3 rounded-lg max-w-xl"
+:"inline-block bg-gray-200 dark:bg-gray-700 p-3 rounded-lg max-w-xl";
+
+bubble.innerHTML=marked.parse(msg.content||"");
+wrap.appendChild(bubble);
+$("messages").appendChild(wrap);
+}
+
+function scrollBottom(){
+$("messages").scrollTop=$("messages").scrollHeight;
+}
+
+async function sendMessage(){
+const input=$("userInput");
+const text=input.value.trim();
+if(!text) return;
+input.value="";
+const chat=getCurrentChat();
+chat.messages.push({role:"user",content:text});
+addMessageToUI({role:"user",content:text});
+scrollBottom();
+saveState();
+await streamResponse(chat);
+}
+
+async function streamResponse(chat){
+if(!state.apiKey){alert("Set API key in settings");return;}
+
+const aiMsg={role:"assistant",content:""};
+chat.messages.push(aiMsg);
+addMessageToUI(aiMsg);
+const bubble=$("messages").lastChild.querySelector("div");
+
+try{
+const res=await fetch("https://openrouter.ai/api/v1/chat/completions",{
+method:"POST",
+headers:{
+"Content-Type":"application/json",
+"Authorization":"Bearer "+state.apiKey
+},
+body:JSON.stringify({
+model:state.model,
+stream:true,
+messages:chat.messages
+})
+});
+
+const reader=res.body.getReader();
+const decoder=new TextDecoder();
+
+while(true){
+const {done,value}=await reader.read();
+if(done) break;
+const chunk=decoder.decode(value);
+chunk.split("\n").forEach(line=>{
+if(line.startsWith("data: ")){
+const data=line.replace("data: ","").trim();
+if(data==="[DONE]") return;
+try{
+const json=JSON.parse(data);
+const token=json.choices?.[0]?.delta?.content;
+if(token){
+aiMsg.content+=token;
+bubble.innerHTML=marked.parse(aiMsg.content);
+scrollBottom();
+}
+}catch{}
+}
+});
+}
+saveState();
+}catch(err){
+bubble.innerHTML="Error: "+err.message;
+}
+}
+
+function attachEvents(){
+$("sendBtn").onclick=sendMessage;
+$("userInput").addEventListener("keydown",e=>{
+if(e.key==="Enter"&&!e.shiftKey){
+e.preventDefault();
+sendMessage();
+}
+});
+$("newChatBtn").onclick=()=>{
+createChat();
+renderChats();
+renderMessages();
+};
+$("darkToggle").onclick=()=>{
+state.dark=!state.dark;
+localStorage.setItem("dark",state.dark);
+applyTheme();
+};
+$("settingsBtn").onclick=()=>{
+const key=prompt("OpenRouter API Key:",state.apiKey||"");
+if(key!==null){
+state.apiKey=key.trim();
+localStorage.setItem("apiKey",state.apiKey);
+}
+const model=prompt("Model name:",state.model);
+if(model!==null){
+state.model=model.trim();
+localStorage.setItem("model",state.model);
+}
+};
+$("menuBtn").onclick=openSidebar;
+$("overlay").onclick=closeSidebar;
+
+document.querySelectorAll(".suggestion").forEach(btn=>{
+btn.onclick=()=>{
+$("userInput").value=btn.dataset.text;
+$("userInput").focus();
+};
+});
+}
+
+function openSidebar(){
+$("sidebar").classList.remove("-translate-x-full");
+$("overlay").classList.remove("hidden");
+}
+
+function closeSidebar(){
+$("sidebar").classList.add("-translate-x-full");
+$("overlay").classList.add("hidden");
+}
+
+function setGreeting(){
+const h=new Date().getHours();
+let g="Hello";
+if(h<12) g="Good morning ☀";
+else if(h<18) g="Good afternoon 🌤";
+else g="Good evening 🌙";
+$("greeting").textContent=g+", how can I help you today?";
+}
+
+document.addEventListener("DOMContentLoaded",init);
+
+})();
+</script>
+
+</body>
+</html>
